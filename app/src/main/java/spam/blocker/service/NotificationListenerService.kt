@@ -1,6 +1,7 @@
 package spam.blocker.service
 
 import android.app.Notification
+import android.os.Bundle
 import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -23,6 +24,7 @@ import spam.blocker.util.PermissiveJson
 import spam.blocker.util.SaveableLogger
 import spam.blocker.util.Util
 import spam.blocker.util.getSaveableOutput
+import spam.blocker.util.logd
 import spam.blocker.util.spf.AppAlertConfig
 import spam.blocker.util.regexFind
 import spam.blocker.util.regexMatches
@@ -376,6 +378,12 @@ private fun checkNumberCandidates(
     return candidate.number to check
 }
 
+// Notification title/text extras are CharSequence, often a SpannableString (e.g. Google
+//  Messages, Gmail). Bundle.getString() returns null for those, so read them as CharSequence.
+private fun Bundle.getText(key: String): String {
+    return getCharSequence(key)?.toString() ?: ""
+}
+
 class NotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         super.onNotificationPosted(sbn)
@@ -387,8 +395,8 @@ class NotificationListenerService : NotificationListenerService() {
         if (extras == null)
             return
 
-        val title = extras.getString("android.title", "")
-        val text = extras.getString("android.text", "")
+        val title = extras.getText(Notification.EXTRA_TITLE)
+        val text = extras.getText(Notification.EXTRA_TEXT)
 
         // Notification Screening: works independently of Push Alert and of the SMS switch,
         //  only requires Notification Access permission (already granted for this service to run at all).
@@ -407,9 +415,21 @@ class NotificationListenerService : NotificationListenerService() {
         //  logged to history) by it, so Voicemail Notification doesn't log it a second time.
         var screeningResult: ICheckResult? = null
 
+        val isScreeningPkg = notificationScreeningPkgs?.contains(pkgName) == true
+        if (isScreeningPkg) {
+            // Lengths only, not content: users attach these logs to public bug reports.
+            logd(
+                "Notification screening: pkg=$pkgName" +
+                        " enabled=${spfGlobal.isNotificationScreeningEnabled}" +
+                        " access=${Permission.notificationAccess.isGranted}" +
+                        " titleLen=${title.length} textLen=${text.length}" +
+                        " alreadyScreened=$alreadyScreened groupSummary=$isGroupSummary"
+            )
+        }
+
         if (spfGlobal.isNotificationScreeningEnabled &&
             Permission.notificationAccess.isGranted &&
-            notificationScreeningPkgs?.contains(pkgName) == true &&
+            isScreeningPkg &&
             !alreadyScreened &&
             !isGroupSummary
         ) {
@@ -601,10 +621,12 @@ class NotificationListenerService : NotificationListenerService() {
         super.onNotificationRemoved(sbn)
 
         val extras = sbn.notification.extras ?: return
-        val title = extras.getString("android.title", "")
-        val text = extras.getString("android.text", "")
+        val title = extras.getText(Notification.EXTRA_TITLE)
+        val text = extras.getText(Notification.EXTRA_TEXT)
         val contentKey = "${sbn.packageName}|$title|$text"
         screenedNotifications.remove(contentKey)
         voicemailScreenedNotifications.remove(contentKey)
     }
 }
+
+
