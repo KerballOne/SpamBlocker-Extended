@@ -1,0 +1,4 @@
+SpamBlocker Extended 6.2.4
+
+Fixes:
+- Notification Screening stopped working in 6.2.3 for apps that send formatted notification text, such as Google Messages or Gmail. (#7)
